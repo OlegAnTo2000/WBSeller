@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Dakword\WBSeller\API;
 
+use Dakword\WBSeller\API\Auth\TokenClaimsValidator;
 use Dakword\WBSeller\API\Response\ApiResponse;
 use Dakword\WBSeller\API\Response\RateLimit;
 use Dakword\WBSeller\Exception\ApiClientException;
 use Dakword\WBSeller\Exception\ApiResponseDecodingException;
 use Dakword\WBSeller\Exception\ApiTransportException;
+use Dakword\WBSeller\Exception\LocalTokenValidationException;
 use GuzzleHttp\Client as HttpClient;
 use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Handler\CurlHandler;
@@ -60,6 +62,8 @@ class Client
     /** @var array<int, callable> */
     private array $onError = [];
     /** @var array<int, callable> */
+    private array $onTokenError = [];
+    /** @var array<int, callable> */
     private array $onListenerError = [];
 
     function __construct(
@@ -67,7 +71,8 @@ class Client
         string $apiKey,
         ?string $proxyUrl = null,
         bool $verifySsl = true,
-        ?HandlerStack $stack = null
+        ?HandlerStack $stack = null,
+        private readonly string $apiName = '',
     ) {
         $this->baseUrl  = rtrim($baseUrl, '/');
         $this->apiKey   = $apiKey;
@@ -86,6 +91,7 @@ class Client
     public function onRequest(callable $cb): self { $this->onRequest[] = $cb; return $this; }
     public function onResponse(callable $cb): self { $this->onResponse[] = $cb; return $this; }
     public function onError(callable $cb): self { $this->onError[] = $cb; return $this; }
+    public function onTokenError(callable $cb): self { $this->onTokenError[] = $cb; return $this; }
     public function onListenerError(callable $cb): self { $this->onListenerError[] = $cb; return $this; }
 
     public function addMiddleware(callable $middleware, string $name = ''): void
@@ -126,6 +132,21 @@ class Client
             throw new InvalidArgumentException('Unsupported request method: ' . $method);
         }
 
+        $url = $this->baseUrl . $path;
+        if ($this->apiName !== '' || $this->onTokenError !== []) {
+            try {
+                (new TokenClaimsValidator())->validateRequest($this->apiKey, $this->apiName, $method, $url);
+            } catch (LocalTokenValidationException $exception) {
+                $this->emit('token_error', $this->onTokenError, [
+                    'method' => $httpMethod === HttpMethod::MULTIPART ? HttpMethod::POST->value : $method,
+                    'url' => $url,
+                    'exception' => $exception,
+                ]);
+
+                throw $exception;
+            }
+        }
+
         $startedAt = microtime(true);
         $requestId = bin2hex(random_bytes(8)); // request_id для корреляции запросов
 
@@ -135,7 +156,6 @@ class Client
             'Authorization' => $this->apiKey,
         ];
         $headers = array_merge($defaultHeaders, $addonHeaders);
-        $url = $this->baseUrl . $path;
 
         // Добавляем прокси в каждую отправку запроса, чтобы он учитывался даже если `$this->proxyUrl` меняется динамически.
         $proxyOption = is_string($this->proxyUrl) && $this->proxyUrl !== '' ? ['proxy' => $this->proxyUrl] : [];

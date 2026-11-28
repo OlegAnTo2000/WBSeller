@@ -65,6 +65,8 @@ abstract class AbstractEndpoint
      *   - Если ключ похож на JWT, но не разбирается — бросает ApiClientException(401).
      *   - Если токен истёк — бросает ApiClientException(401) до первого запроса.
      *   - Если токен не имеет прав на $apiName — бросает ApiClientException(403).
+     *   - При подписке на `token_error` проверка выполняется перед запросом,
+     *     чтобы передать слушателю метод и URL операции.
      *
      * Порядок подключения middlewares важен для Guzzle HandlerStack (LIFO):
      *   1. Встроенный `middleware()` дочернего класса (если определён).
@@ -88,12 +90,14 @@ abstract class AbstractEndpoint
         array   $listeners   = [],
         bool    $verifySsl   = true
     ) {
-        (new TokenClaimsValidator())->validate($key, $this->apiName);
         $this->validateConfiguration($middlewares, $listeners);
+        if (empty($listeners['token_error'])) {
+            (new TokenClaimsValidator())->validate($key, $this->apiName);
+        }
 
         $this->locale   = $locale ?? 'ru';
         $this->proxyUrl = $proxy;
-        $this->Client   = new Client(rtrim($baseUrl, '/'), $key, $this->proxyUrl, $verifySsl);
+        $this->Client   = new Client(rtrim($baseUrl, '/'), $key, $this->proxyUrl, $verifySsl, apiName: $this->apiName);
 
         foreach (($listeners['request'] ?? []) as $cb) {
             $this->Client->onRequest($cb);
@@ -103,6 +107,9 @@ abstract class AbstractEndpoint
         }
         foreach (($listeners['error'] ?? []) as $cb) {
             $this->Client->onError($cb);
+        }
+        foreach (($listeners['token_error'] ?? []) as $cb) {
+            $this->Client->onTokenError($cb);
         }
         foreach (($listeners['listener_error'] ?? []) as $cb) {
             $this->Client->onListenerError($cb);
@@ -313,7 +320,7 @@ abstract class AbstractEndpoint
             }
         }
 
-        $allowedEvents = ['request', 'response', 'error', 'listener_error'];
+        $allowedEvents = ['request', 'response', 'error', 'token_error', 'listener_error'];
         foreach ($listeners as $event => $callbacks) {
             if (!is_string($event) || !in_array($event, $allowedEvents, true)) {
                 throw new InvalidArgumentException('Неизвестный тип listener: ' . (string) $event);

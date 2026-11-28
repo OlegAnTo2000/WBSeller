@@ -12,6 +12,8 @@ use InvalidArgumentException;
 
 class Finances extends AbstractEndpoint
 {
+    protected string $apiName = 'finances';
+
     public const SALES_REPORT_DETAILS_PATH = '/api/finance/v1/sales-reports/detailed';
 
     /**

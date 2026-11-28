@@ -58,6 +58,7 @@ class API
         'request'  => [],
         'response' => [],
         'error'    => [],
+        'token_error' => [],
         'listener_error' => [],
     ];
 
@@ -107,6 +108,7 @@ class API
      *     'request' => [callable],
      *     'response' => [callable],
      *     'error' => [callable],
+     *     'token_error' => [callable], // локальный отказ: method, url, exception
      *     'listener_error' => [callable],
      *   ],
      *   'proxy' => 'http://122.123.123.123:8088',
@@ -231,7 +233,7 @@ class API
             throw new \InvalidArgumentException('Параметр listeners должен быть массивом');
         }
 
-        $validated = ['request' => [], 'response' => [], 'error' => [], 'listener_error' => []];
+        $validated = ['request' => [], 'response' => [], 'error' => [], 'token_error' => [], 'listener_error' => []];
         foreach ($listeners as $event => $callbacks) {
             if (!is_string($event) || !array_key_exists($event, $validated)) {
                 throw new \InvalidArgumentException('Неизвестный тип listener: ' . (string) $event);

@@ -15,10 +15,14 @@ final class TokenClaimsValidator
      * Проверяет только доступные локально claims: формат, exp и маску доступа.
      * Подпись, отзыв токена и фактическую авторизацию проверяет только сервер WB.
      */
-    public function validate(string $key, string $apiName = ''): void
+    public function validate(string $key, string $apiName = '', bool $requiresWrite = false, bool $requireToken = false): void
     {
-        if (substr_count($key, '.') !== 2) {
+        if (!$requireToken && substr_count($key, '.') !== 2) {
             return;
+        }
+
+        if ($key === '') {
+            throw new LocalTokenValidationException('API-токен WB не указан', 401);
         }
 
         try {
@@ -41,5 +45,15 @@ final class TokenClaimsValidator
                 403,
             );
         }
+
+        if ($requiresWrite && $token->isReadOnly()) {
+            throw new LocalTokenValidationException('Токен WB доступен только для чтения, для операции нужны права на запись', 403);
+        }
+    }
+
+    public function validateRequest(string $key, string $apiName, string $method, string $url, bool $requireToken = false): void
+    {
+        $path = (string) parse_url($url, PHP_URL_PATH);
+        $this->validate($key, $apiName, RequestAccess::requiresWrite($apiName, $method, $path), $requireToken);
     }
 }
